@@ -1,0 +1,108 @@
+; Pure Kotoba S-form Companion Ontology for cloud-itonami/app-itonami-cloud-itonami-isic-2680
+; Conforms to kotoba/oac/v1 S-form (zero EDN reader tags, Data != Authority).
+; Primary executable OSDK SSOT: osdk/ontology.mts + osdk/runtime.mts
+
+(ontology cloud.itonami.magneticopticalmediaplantoperations.ontology
+  (:version 1)
+  (:schema-version "kotoba/oac/v1")
+  (:status :active-companion)
+  (:as-of "2026-12-15")
+  (:authority "cloud-itonami/app-itonami-cloud-itonami-isic-2680")
+  (:iri-base "https://itonami.cloud/ns/magnetic-optical-media-plant-operations#")
+
+  (class :magnetic-optical-media-plant-operations/ProductionBatch
+    (:extends [:kotoba/Resource])
+    (:implements [:magnetic-optical-media-plant-operations/DomainGovernedArtifact])
+    (:primary-key :magnetic-optical-media-plant-operations/entityId)
+    (:required [:magnetic-optical-media-plant-operations/entityId :magnetic-optical-media-plant-operations/productType :magnetic-optical-media-plant-operations/substrateThicknessMicrons :magnetic-optical-media-plant-operations/quantityUnits :magnetic-optical-media-plant-operations/defectRatePercent :magnetic-optical-media-plant-operations/batchTimestamp])
+    (:invariant "ProductionBatch.defectRatePercent <= maxAllowedDefectRate")
+    (:meaning "Enforces that defect rate does not exceed a configurable threshold before batch completion."))
+
+  (class :magnetic-optical-media-plant-operations/ManufacturingLineEquipment
+    (:extends [:kotoba/Resource])
+    (:implements [:magnetic-optical-media-plant-operations/DomainGovernedArtifact])
+    (:primary-key :magnetic-optical-media-plant-operations/entityId)
+    (:required [:magnetic-optical-media-plant-operations/entityId :magnetic-optical-media-plant-operations/equipmentType :magnetic-optical-media-plant-operations/lastMaintenanceDate :magnetic-optical-media-plant-operations/operationalStatus :magnetic-optical-media-plant-operations/uptimeHours])
+    (:invariant "ManufacturingLineEquipment.operationalStatus == 'operational' before batch assignment")
+    (:meaning "Prevents batch production on equipment with offline or degraded status."))
+
+  (class :magnetic-optical-media-plant-operations/SafetyConcernFlag
+    (:extends [:kotoba/Resource])
+    (:implements [:magnetic-optical-media-plant-operations/DomainGovernedArtifact])
+    (:primary-key :magnetic-optical-media-plant-operations/entityId)
+    (:required [:magnetic-optical-media-plant-operations/entityId :magnetic-optical-media-plant-operations/concernCategory :magnetic-optical-media-plant-operations/severityLevel :magnetic-optical-media-plant-operations/flaggedTimestamp :magnetic-optical-media-plant-operations/resolved])
+    (:invariant "No SafetyConcernFlag.resolved == false for linked ManufacturingLineEquipment")
+    (:meaning "Blocks shipment dispatch while any unresolved safety concern is linked to the batch's production equipment."))
+
+  (class :magnetic-optical-media-plant-operations/OutboundShipment
+    (:extends [:kotoba/Resource])
+    (:implements [:magnetic-optical-media-plant-operations/DomainGovernedArtifact])
+    (:primary-key :magnetic-optical-media-plant-operations/entityId)
+    (:required [:magnetic-optical-media-plant-operations/entityId :magnetic-optical-media-plant-operations/destinationRegion :magnetic-optical-media-plant-operations/shippedQuantityUnits :magnetic-optical-media-plant-operations/shipmentTimestamp :magnetic-optical-media-plant-operations/deliveryConfirmed])
+    (:invariant "AuditLedgerEntry.immutable == true and no update action permitted")
+    (:meaning "Guarantees that once an AuditLedgerEntry is appended it cannot be modified or deleted."))
+
+  (class :magnetic-optical-media-plant-operations/AuditLedgerEntry
+    (:extends [:kotoba/Resource])
+    (:implements [:magnetic-optical-media-plant-operations/DomainGovernedArtifact])
+    (:primary-key :magnetic-optical-media-plant-operations/entityId)
+    (:required [:magnetic-optical-media-plant-operations/entityId :magnetic-optical-media-plant-operations/actionType :magnetic-optical-media-plant-operations/governorDecision :magnetic-optical-media-plant-operations/entryTimestamp :magnetic-optical-media-plant-operations/immutable])
+    (:invariant "OutboundShipment.shippedQuantityUnits <= sum(ProductionBatch.quantityUnits)")
+    (:meaning "Ensures shipped quantity does not exceed total produced quantity across linked batches."))
+
+  (relation :magnetic-optical-media-plant-operations/batchProducedOnEquipment
+    (:from :magnetic-optical-media-plant-operations/ProductionBatch)
+    (:to :magnetic-optical-media-plant-operations/ManufacturingLineEquipment)
+    (:foreign-key :magnetic-optical-media-plant-operations/entityId))
+
+  (relation :magnetic-optical-media-plant-operations/equipmentSafetyFlag
+    (:from :magnetic-optical-media-plant-operations/ManufacturingLineEquipment)
+    (:to :magnetic-optical-media-plant-operations/SafetyConcernFlag)
+    (:foreign-key :magnetic-optical-media-plant-operations/entityId))
+
+  (relation :magnetic-optical-media-plant-operations/batchShippedInShipment
+    (:from :magnetic-optical-media-plant-operations/ProductionBatch)
+    (:to :magnetic-optical-media-plant-operations/OutboundShipment)
+    (:foreign-key :magnetic-optical-media-plant-operations/entityId))
+
+  (relation :magnetic-optical-media-plant-operations/auditLedgerCoversBatch
+    (:from :magnetic-optical-media-plant-operations/AuditLedgerEntry)
+    (:to :magnetic-optical-media-plant-operations/ProductionBatch)
+    (:foreign-key :magnetic-optical-media-plant-operations/entityId))
+
+  (relation :magnetic-optical-media-plant-operations/safetyFlagAudited
+    (:from :magnetic-optical-media-plant-operations/SafetyConcernFlag)
+    (:to :magnetic-optical-media-plant-operations/AuditLedgerEntry)
+    (:foreign-key :magnetic-optical-media-plant-operations/entityId))
+
+  (action :magnetic-optical-media-plant-operations/log-production-batch
+    (:target :magnetic-optical-media-plant-operations/ProductionBatch)
+    (:execution-protocol :validate-only-then-execute)
+    (:authority :none-data-only)
+    (:meaning "Record a new production batch with product type, substrate thickness, quantity, and defect rate."))
+
+  (action :magnetic-optical-media-plant-operations/schedule-equipment-maintenance
+    (:target :magnetic-optical-media-plant-operations/ManufacturingLineEquipment)
+    (:execution-protocol :validate-only-then-execute)
+    (:authority :none-data-only)
+    (:meaning "Update the maintenance schedule and last-maintenance timestamp for a coating, molding, or stamping line."))
+
+  (action :magnetic-optical-media-plant-operations/raise-safety-concern
+    (:target :magnetic-optical-media-plant-operations/SafetyConcernFlag)
+    (:execution-protocol :validate-only-then-execute)
+    (:authority :none-data-only)
+    (:meaning "Flag a new safety concern with category, severity, and timestamp for governor review."))
+
+  (action :magnetic-optical-media-plant-operations/dispatch-outbound-shipment
+    (:target :magnetic-optical-media-plant-operations/OutboundShipment)
+    (:execution-protocol :validate-only-then-execute)
+    (:authority :none-data-only)
+    (:meaning "Create and dispatch a shipment record linking finished batches to a destination region."))
+
+  (action :magnetic-optical-media-plant-operations/append-audit-ledger-entry
+    (:target :magnetic-optical-media-plant-operations/AuditLedgerEntry)
+    (:execution-protocol :validate-only-then-execute)
+    (:authority :none-data-only)
+    (:meaning "Append an immutable audit entry recording a governance decision or state transition."))
+
+)
